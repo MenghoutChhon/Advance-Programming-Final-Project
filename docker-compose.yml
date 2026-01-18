@@ -1,0 +1,87 @@
+version: "3.8"
+
+services:
+  # Language Model Service (Python FastAPI)
+  lm-service:
+    build:
+      context: .
+      dockerfile: ml-khmer-lm/Dockerfile.api
+    container_name: khmer-lm-service
+    environment:
+      PYTHONUNBUFFERED: 1
+    volumes:
+      - ./ml-khmer-lm/artifacts:/app/artifacts
+    ports:
+      - "8001:8001"
+    networks:
+      - khmer-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # NER Service (Python FastAPI)
+  ner-service:
+    build:
+      context: .
+      dockerfile: ml-khmer-ner/Dockerfile.api
+    container_name: khmer-ner-service
+    environment:
+      PYTHONUNBUFFERED: 1
+    volumes:
+      - ./ml-khmer-ner/artifacts:/app/artifacts
+    ports:
+      - "8002:8002"
+    networks:
+      - khmer-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Express Backend API (TypeScript/Node.js)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: khmer-backend
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 5000
+      LM_SERVICE_URL: http://lm-service:8001
+      NER_SERVICE_URL: http://ner-service:8002
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+    ports:
+      - "5000:5000"
+    depends_on:
+      lm-service:
+        condition: service_healthy
+      ner-service:
+        condition: service_healthy
+    networks:
+      - khmer-network
+    restart: unless-stopped
+
+  # Next.js Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: khmer-frontend
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000/api}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - khmer-network
+    restart: unless-stopped
+
+networks:
+  khmer-network:
+    driver: bridge
